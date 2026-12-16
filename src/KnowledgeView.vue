@@ -18,6 +18,7 @@ import {
     vSkeletonSource,
 } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
+import { failedNotes, retryNote, unsavedProse } from "./noteWriter";
 import { filterOptions, type Filters, useNoteMutations, useOverview, useSearch } from "./useKnowledge";
 import NoteIndex from "./NoteIndex.vue";
 import NoteSkeleton from "./NoteSkeleton.vue";
@@ -138,6 +139,24 @@ const health = computed<NoticeModel | undefined>(() => {
 
 const error = computed(() => overviewError.value ?? searchError.value);
 
+// A change that did not reach its note's file, said here for every note but the one open (its pane says its own): the
+// write outlives the pane, so it may have failed after the reader moved to another note or left the section. Words that
+// did not reach the file are still held, and can be written again from here.
+const unsavedNotices = computed<NoticeModel[]>(() =>
+    failedNotes()
+        .filter((entry) => entry.path !== selected.value)
+        .map((entry) => ({
+            tone: `danger`,
+            title: `A change to ${entry.path} was not saved.`,
+            detail: entry.failure,
+            key: `unsaved:${entry.path}`,
+            action:
+                unsavedProse(entry.path) === undefined
+                    ? { label: `Open it`, run: () => open(entry.path) }
+                    : { label: `Save it again`, run: () => void retryNote(entry.path) },
+        })),
+);
+
 // Writes one seed note (the vocabulary) and opens it, not example content that would need cleaning up before the
 // knowledge base said anything true.
 const { seed } = useNoteMutations();
@@ -151,6 +170,7 @@ const startKnowledge = async (): Promise<void> => {
     <!-- A hub section body: no header or frame of its own (the hub draws both); as tall as its note, not clamped. -->
     <div ref="body" class="flex flex-col gap-3" :style="pinned.style.value">
         <Notice v-if="error" :of="noticeOf(error)" />
+        <Notice v-for="notice in unsavedNotices" :key="notice.key" :of="notice" />
 
         <!-- Pinned, since search is the only route to another note here; `pb-3 -mb-3` paints the gutter, spacing kept. -->
         <div ref="chrome" class="sticky top-0 z-1 -mb-3 bg-canvas pb-3">
@@ -238,8 +258,8 @@ const startKnowledge = async (): Promise<void> => {
                 <NoteIndex :hits="hits" :selected="selected" :filtered="filtered" :is-loading="isLoading" @pick="open" />
             </div>
 
-            <!-- No `:key`: the page's scroll resets instead (useScrollReset), without discarding the pane, which keeps a note's
-                 unwritten prose (useNoteWriter) across a move to another note and back.
+            <!-- No `:key`: the page's scroll resets instead (useScrollReset), without discarding the pane. A note's unwritten
+                 prose is the writer's (noteWriter.ts), not the pane's, so it outlives the pane either way.
                  The box is the pane's imprint root, an element where the pane's own root is a component's. -->
             <div v-if="selected" v-skeleton-source="`knowledge.pane`" class="min-w-0 flex-1">
                 <KnowledgePane :path="selected" @open="open" @filter="showLinked" @forgotten="selected = undefined" />

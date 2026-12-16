@@ -118,15 +118,8 @@ export function useNoteMutations() {
         const scope = api.sandbox.key().at(-1);
         return queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] === `knowledge` && query.queryKey.at(-1) === scope });
     };
-    const save = useMutation({
-        mutationFn: ({ path, content }: { path: string; content: string }) =>
-            api.backend.json(`note`, {
-                method: `PUT`,
-                headers: { "content-type": `application/json` },
-                body: JSON.stringify({ path, content }),
-            }),
-        onSuccess: () => void invalidate(),
-    });
+    // No save here: a note's writes outlive the pane that made them (noteWriter.ts), which a mutation of the pane's would
+    // not, and the pane reads `invalidate` when one lands.
     const remove = useMutation({
         mutationFn: ({ path }: { path: string }) =>
             api.backend.json(`note`, {
@@ -141,7 +134,7 @@ export function useNoteMutations() {
         mutationFn: async () => SeedResultSchema.parse(await api.backend.json(`seed`, { method: `POST` })),
         onSuccess: () => void invalidate(),
     });
-    return { save, remove, seed };
+    return { remove, seed, invalidate };
 }
 
 // Filter options come from the overview; never a hardcoded list that could drift from the folder.

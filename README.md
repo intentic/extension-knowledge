@@ -60,8 +60,13 @@ express a typed graph, so this reads the one it was already expressing.
   where it is read: the title in place, the kind by pressing its badge, each header property as its own field
   ([NoteProperties.vue](src/NoteProperties.vue)), and the prose as a document that takes the caret and saves itself
   ([NoteBody.vue](src/NoteBody.vue)). Each change rewrites only its own lines of the file (`setField` and `setBody` in
-  [src/notes/frontmatter.ts](src/notes/frontmatter.ts)), one after another ([src/useNoteWriter.ts](src/useNoteWriter.ts)).
+  [src/notes/frontmatter.ts](src/notes/frontmatter.ts)), one after another ([src/noteWriter.ts](src/noteWriter.ts)).
   The frame (actions, delete confirmation, errors) is the kit's `<NoteEditor>`.
+- [src/noteWriter.ts](src/noteWriter.ts), the note writer: module state per sandbox, shared by every pane, not one
+  pane's. The prose writes itself once more as the reader leaves, so a write routinely outlives the pane that made it;
+  when the writer was the pane's (until 2026-12-16), a write that failed then lost the words it carried and its error
+  with the pane. Now a failed change stays with its note, with any prose that did not reach the file: the note's pane
+  shows it, the section names it for every other note and offers to save the words again.
 - [plugin/skills/knowledge/SKILL.md](plugin/skills/knowledge/SKILL.md): when the agent reads the knowledge base and
   when it writes to it.
 

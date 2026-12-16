@@ -11,7 +11,7 @@ import {
     ui,
     vSkeletonSource,
 } from "@intentic/extension-ui";
-import { computed, ref, toRef, watch } from "vue";
+import { computed, onBeforeUnmount, ref, toRef, watch } from "vue";
 import InPlaceText from "./InPlaceText.vue";
 import { linkifyNoteRefs } from "./knowledgeNote";
 import NoteBody from "./NoteBody.vue";
@@ -19,9 +19,9 @@ import NoteGraph from "./NoteGraph.vue";
 import NoteProperties from "./NoteProperties.vue";
 import NoteSkeleton from "./NoteSkeleton.vue";
 import NoteType from "./NoteType.vue";
-import { parseFrontmatter, setBody, setField } from "./notes/frontmatter";
+import { parseFrontmatter, setField } from "./notes/frontmatter";
+import { changeNote, isWriting, knownNote, noteFailure, onNoteWritten, seenNote, unsavedProse, writeProse } from "./noteWriter";
 import { useNote, useNoteMutations, useOverview } from "./useKnowledge";
-import { useNoteWriter } from "./useNoteWriter";
 
 // One knowledge note: what it is, what it says, what it connects to, each changed where it is read. Its name is renamed in
 // place, its kind is its badge, every header property is a row whose value is its own field, and the prose is a document
@@ -39,22 +39,24 @@ const outline = useLoadingReveal(
     isLoading,
     computed(() => path),
 );
-const { save, remove } = useNoteMutations();
+const { remove, invalidate } = useNoteMutations();
 const { overview } = useOverview();
 const view = ref<`read` | `map`>(`read`);
 
-// THE FILE AS IT STANDS. The writer's copy runs ahead of the server's while a change is on its way back.
-const writer = useNoteWriter((at, content) => save.mutateAsync({ path: at, content }));
+// THE FILE AS IT STANDS. The writer's copy (noteWriter.ts, the module's, so a write outlives this pane) runs ahead of the
+// server's while a change is on its way back.
 watch(
     note,
     (current) => {
         if (current !== undefined) {
-            writer.seen(current.summary.path, current.content);
+            seenNote(current.summary.path, current.content);
         }
     },
     { immediate: true },
 );
-const content = computed(() => writer.known.get(path) ?? note.value?.content ?? ``);
+// A write landed: what reads the note (its links, the counts, the map) is read again while this pane is here to show it.
+onBeforeUnmount(onNoteWritten(() => void invalidate()));
+const content = computed(() => knownNote(path) ?? note.value?.content ?? ``);
 const header = computed(() => parseFrontmatter(content.value));
 const title = computed(() => header.value.fields.get(`title`)?.[0] ?? note.value?.summary.title ?? `…`);
 const type = computed(() => header.value.fields.get(`type`)?.[0]);
@@ -62,30 +64,22 @@ const type = computed(() => header.value.fields.get(`type`)?.[0]);
 const kinds = computed(() => [...new Set([...(overview.value?.vocabulary.types ?? []), ...(overview.value?.types ?? []).map((kind) => kind.name)])]);
 const taken = computed(() => [...header.value.fields.keys(), ...header.value.unreadable]);
 
-const change = (key: string, values: readonly string[]): void => void writer.change(path, (file) => setField(file, key, values));
+const change = (key: string, values: readonly string[]): void => void changeNote(path, (file) => setField(file, key, values));
 // A note is linked to by its name, so a rename keeps the old one as an alias: every `[[old name]]` written elsewhere still
 // arrives here, and the alias row says why. One write, so the two never land apart.
 const rename = (name: string): void => {
     const before = title.value;
     const aliases = header.value.fields.get(`aliases`) ?? [];
     const keep = name !== `` && before.toLowerCase() !== name.toLowerCase() && !aliases.some((alias) => alias.toLowerCase() === before.toLowerCase());
-    void writer.change(path, (file) => {
+    void changeNote(path, (file) => {
         const named = setField(file, `title`, name === `` ? [] : [name]);
         return keep ? setField(named, `aliases`, [...aliases, before]) : named;
     });
 };
 const retype = (kind: string | undefined): void => change(`type`, kind === undefined ? [] : [kind]);
-// Prose that did not reach the file is kept until it does, so leaving the note and coming back finds it where it was left.
-const writeBody = (at: string, text: string): void => {
-    writer.unsaved.set(at, text);
-    void writer
-        .change(at, (file) => setBody(file, text))
-        .then((written) => {
-            if (written && writer.unsaved.get(at) === text) {
-                writer.unsaved.delete(at);
-            }
-        });
-};
+// Prose that did not reach the file is kept by the writer until it does, so leaving the note, or the section, and coming
+// back finds it where it was left, with why it was not written.
+const writeBody = (at: string, text: string): void => void writeProse(at, text);
 
 // Resolution is the backend's answer already; an unresolved target is unwritten, drawn unfinished, not broken.
 const resolved = computed(() => new Map((note.value?.linksTo ?? []).map((link) => [link.title, link.path])));
@@ -112,7 +106,6 @@ watch(
         view.value = `read`;
         confirming.value = false;
         removeError.value = undefined;
-        writer.error.value = undefined;
     },
 );
 </script>
@@ -129,9 +122,9 @@ watch(
         :writable="false"
         paged
         :title="title"
-        :saving="writer.writing.value"
+        :saving="isWriting(path)"
         :removing="remove.isPending.value"
-        :error="noteError ?? writer.error.value ?? removeError"
+        :error="noteError ?? noteFailure(path) ?? removeError"
         @remove="forget"
     >
         <template #lead>
@@ -194,8 +187,8 @@ watch(
                 :key="path"
                 :path="path"
                 :body="header.body"
-                :unsaved="writer.unsaved.get(path)"
-                :saving="writer.writing.value"
+                :unsaved="unsavedProse(path)"
+                :saving="isWriting(path)"
                 :decorate="decorate"
                 :resolve="resolve"
                 @write="writeBody"
