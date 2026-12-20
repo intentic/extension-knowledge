@@ -1,9 +1,9 @@
 <!-- The note's kind, changed where it is read: the badge itself is the press, and the kinds the vocabulary agreed on open beside
      it, with a field for one it has not agreed on yet. A pick writes the `type:` line and nothing else. -->
 <script setup lang="ts">
-import { Icon, ResponsiveOverlay, StatusBadge, type StatusVariant, ui } from "@intentic/extension-ui";
+import { Icon, ResponsiveOverlay, StatusBadge, ui } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
-import { dotOfType, toneOfType } from "./knowledgeNote";
+import { iconOfType } from "./knowledgeNote";
 
 const { type, kinds } = defineProps<{
     type: string | undefined;
@@ -42,7 +42,7 @@ const pickTyped = (): void => {
         :aria-label="type === undefined ? `Give it a kind` : `Kind: ${type}. Change it`"
         @click="open = true"
     >
-        <StatusBadge v-if="type !== undefined" :variant="toneOfType(type) as StatusVariant" size="xs" :label="type" />
+        <StatusBadge v-if="type !== undefined" variant="neutral" :icon="iconOfType(type)" size="xs" :label="type" />
         <span v-else class="px-1 text-2xs text-subtle">no kind</span>
     </button>
 
@@ -56,11 +56,12 @@ const pickTyped = (): void => {
                 :aria-pressed="kind === type"
                 @click="pick(kind)"
             >
-                <span class="size-2 shrink-0 rounded-full" :class="dotOfType(kind)" aria-hidden="true" />
+                <!-- The kind's own glyph, as its tag on the note wears it. -->
+                <Icon :name="iconOfType(kind)" class="shrink-0 text-xs text-subtle" />
                 <span class="min-w-0 flex-1 truncate">{{ kind }}</span>
                 <Icon v-if="kind === type" name="check" class="text-2xs text-muted" />
             </button>
-            <!-- `pl-6` is a kind's padding, dot and gap, so this lines up with the kinds' names. -->
+            <!-- `pl-6` is a kind's padding, glyph and gap, so this lines up with the kinds' names. -->
             <button
                 v-if="type !== undefined"
                 type="button"

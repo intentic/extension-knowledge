@@ -7,11 +7,10 @@ import {
     Icon,
     SkeletonSnapshot,
     StatusBadge,
-    type StatusVariant,
     vSkeletonSource,
 } from "@intentic/extension-ui";
 import { computed, ref, toRef } from "vue";
-import { toneOfType } from "./knowledgeNote";
+import { iconOfType } from "./knowledgeNote";
 import { useGraph } from "./useKnowledge";
 
 // The neighbourhood around one note, with what each connection is called: what a folder of files can't show. Drawn
@@ -132,7 +131,7 @@ const openSelected = (): void => {
                     @dblclick="emit(`open`, node.data.path)"
                 >
                     <span class="truncate text-xs text-content">{{ node.data.title }}</span>
-                    <StatusBadge v-if="node.data.type" :variant="toneOfType(node.data.type) as StatusVariant" size="xs" :label="node.data.type" />
+                    <StatusBadge v-if="node.data.type" variant="neutral" :icon="iconOfType(node.data.type)" size="xs" :label="node.data.type" />
                 </button>
             </template>
 

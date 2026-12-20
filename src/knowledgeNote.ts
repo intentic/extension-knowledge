@@ -1,5 +1,6 @@
-// Wiki links in a note's rendered prose turned into clickable anchors, plus the colour/icon vocabulary the list and
-// pane share. Pure apart from the DOM fragment it's handed; unit-tested in knowledgeNote.test.ts.
+// Wiki links in a note's rendered prose turned into clickable anchors, plus the icon vocabulary the list and pane
+// share: a kind is said by its glyph, not a colour, since a tag's colour says how a thing stands (StatusBadge). Pure
+// apart from the DOM fragment it's handed; unit-tested in knowledgeNote.test.ts.
 
 import type { IconName } from "@intentic/extension-ui";
 
@@ -48,33 +49,6 @@ export const linkifyNoteRefs = (fragment: DocumentFragment, resolve: (target: st
         text.replaceWith(replacement);
     }
 };
-
-// One colour per kind, hashed from the word since kinds are open-ended and owner-defined, not from a table.
-const TONES = [`primary`, `info`, `success`, `warning`, `danger`, `neutral`] as const;
-export type Tone = (typeof TONES)[number];
-
-export const toneOfType = (type: string | undefined): Tone => {
-    if (type === undefined || type === ``) {
-        return `neutral`;
-    }
-    let hash = 0;
-    for (const char of type) {
-        hash = (hash * 31 + char.codePointAt(0)!) % 100_003;
-    }
-    return TONES[hash % TONES.length]!;
-};
-
-// Same colour as the badge, as a dot: the index row is too narrow for a pill; recognition, not reading.
-const TONE_DOTS: Record<Tone, string> = {
-    primary: `bg-primary-500`,
-    info: `bg-info`,
-    success: `bg-success`,
-    warning: `bg-warning`,
-    danger: `bg-danger`,
-    neutral: `bg-subtle`,
-};
-
-export const dotOfType = (type: string | undefined): string => TONE_DOTS[toneOfType(type)];
 
 // One icon per starter kind, `file` otherwise; matched case-insensitively (frontmatter isn't always lowercase).
 const TYPE_ICONS: Record<string, IconName> = {

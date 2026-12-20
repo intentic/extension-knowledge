@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { dotOfType, iconOfType, linkifyNoteRefs, toneOfType } from "./knowledgeNote.js";
+import { iconOfType, linkifyNoteRefs } from "./knowledgeNote.js";
 
 const decorate = (html: string, links: Record<string, string> = {}): HTMLDivElement => {
     const holder = document.createElement(`div`);
@@ -68,32 +68,6 @@ describe(`linkifyNoteRefs`, () => {
     it(`changes nothing in prose that holds no links`, () => {
         const out = decorate(`<p>Nothing to see.</p>`);
         expect(out.innerHTML).toBe(`<p>Nothing to see.</p>`);
-    });
-});
-
-describe(`toneOfType`, () => {
-    it(`gives every kind a colour, the same one every time`, () => {
-        expect(toneOfType(`person`)).toBe(toneOfType(`person`));
-        // Any word the owner's vocabulary happens to use gets one: there is no list to fall off. Asserted as a
-        // non-blank tone name rather than as "not neutral", because `neutral` is in the palette and an
-        // unpredicted word is entitled to hash onto it.
-        expect(toneOfType(`something-nobody-predicted`)).toEqual(expect.stringMatching(/\S/));
-    });
-
-    it(`leaves a note with no kind uncoloured`, () => {
-        expect(toneOfType(undefined)).toBe(`neutral`);
-        expect(toneOfType(``)).toBe(`neutral`);
-    });
-});
-
-describe(`dotOfType`, () => {
-    it(`paints the dot the tone's own colour, so it can never disagree with the badge`, () => {
-        expect(dotOfType(`person`)).toBe(dotOfType(`person`));
-        expect(dotOfType(`person`)).toMatch(/^bg-/);
-    });
-
-    it(`still marks a note with no kind, in the neutral role`, () => {
-        expect(dotOfType(undefined)).toBe(`bg-subtle`);
     });
 });
 
