@@ -3,8 +3,7 @@
         "target": "ES2023",
         "lib": [
             "ES2024",
-            "DOM",
-            "DOM.Iterable"
+            "DOM"
         ],
         "module": "ESNext",
         "moduleResolution": "bundler",
@@ -30,10 +29,7 @@
     },
     "include": [
         "src/**/*.ts",
-        "src/**/*.vue",
         "intentic-extension.json",
-        "vite.config.ts",
-        "vite.server.config.ts",
         "vite.kb.config.ts",
         "vite.obsidian.config.ts"
     ]

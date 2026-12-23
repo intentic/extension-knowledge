@@ -9,7 +9,7 @@ export interface Args {
 }
 
 // Flags that are switches, not values, so `--json read` is not read as `json=read`.
-const SWITCHES = new Set(["json", "help", "all"]);
+const SWITCHES = new Set(["json", "help", "all", "anyway"]);
 
 export const parseArgs = (argv: readonly string[]): Args => {
     const positionals: string[] = [];

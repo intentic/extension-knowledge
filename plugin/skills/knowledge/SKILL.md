@@ -9,7 +9,7 @@ description: The owner's knowledge base: a markdown folder that is also a typed 
 says otherwise: where every note is a **thing** and every link is a **connection between things**.
 
 ```sh
-kb find "ada"                       # search names, header facts and prose
+kb find ada lovelace                # notes holding every word: names, header facts and prose
 kb read "Ada Lovelace"              # the note, its facts, and its links both ways
 kb list --type decision             # everything of one kind
 kb find --linked-to Intentic        # everything connected to one thing
@@ -19,7 +19,7 @@ kb check                            # broken links, orphans, vocabulary drift
 kb vocab                            # the kinds and relationships this knowledge base has adopted
 ```
 
-Add `--json` to any of them. Exit 0 found something, 1 found nothing, 2 could not run.
+Paths are printed from the workspace root. Add `--json` to any of them. Exit 0 found something, 1 found nothing, 2 could not run.
 
 ## When to read it
 
@@ -54,11 +54,18 @@ kb new "Ada Lovelace" --type person --tag colleague \
 
 kb link "Ada Lovelace" knows "Charles Babbage"     # connect two notes
 kb set "Ada Lovelace" employer "Analytical Engines Ltd"   # a plain fact
+kb remove "Ada Lovelace"                          # delete a note; says what still links to it
 ```
 
 `kb new` puts a note at `<type>/<slug>.md` and writes the header for you. You may also write the file yourself
 with your ordinary file tools: the knowledge base is plain markdown and nothing here is a write API you must go
 through. What matters is the shape below.
+
+`kb new` stops when a note is already named nearly the same, and prints which: `--anyway` writes a second one.
+
+**A note lasts as long as conversations open it.** The sandbox counts them, and moves a note none has opened in 60
+days of work to the trash, sooner when the folder is full. The owner sees the count beside each note on the Agent
+page. A note whose header says `keep: true` stays.
 
 ## The shape of a note
 
@@ -100,7 +107,7 @@ reuse `person` rather than `human`. A knowledge base with four words for one rel
 by relationship, which is most of what it was for.
 
 Nothing stops you using a new one when you genuinely meet something new: capture always succeeds, and the new
-word shows up in `kb check` and in the owner's panel as something to adopt or rename. If you introduce one
+word shows up in `kb check` as something to adopt or rename. If you introduce one
 deliberately, add it to the vocabulary note in the same turn and say what it means.
 
 ## Bringing in facts from outside

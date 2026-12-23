@@ -1,12 +1,12 @@
 import { parseFrontmatter } from "./frontmatter.js";
 import { wikiLinksIn } from "./wiki-links.js";
 
-// Pure: text in, facts out, shared by the backend, the CLI, and tests; no filesystem here (see read-notes.ts). Markdown
+// Pure: text in, facts out, shared by the CLI and its tests; no filesystem here (see read-notes.ts). Markdown
 // already carries a typed graph: `type:` names the note's kind, a link in a header field is a typed edge, a link in
 // prose is untyped.
 
 // Header keys describing the note itself, not connecting it; a link in any other field is a relation.
-const RESERVED = new Set(["type", "title", "aliases", "tags", "created", "updated", "types", "relations"]);
+const RESERVED = new Set(["type", "title", "aliases", "tags", "created", "updated", "types", "relations", "keep"]);
 
 // An inline `#tag`: preceded by line-start or whitespace, so a word/URL fragment or a `# heading` isn't one.
 const INLINE_TAG = /(?:^|\s)#([a-z0-9][\w/-]*)/giu;

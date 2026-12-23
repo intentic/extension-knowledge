@@ -3,37 +3,25 @@
     "publisher": "intentic",
     "name": "knowledge",
     "title": "Knowledge",
-    "description": "Your notes as a graph you browse and agents query",
-    "version": "1.0.0",
+    "description": "People, projects and decisions agents look up",
+    "version": "2.0.0",
     "category": "knowledge",
     "icon": "sitemap",
     "engines": {
-        "intentic": "^2.20.0"
+        "intentic": "^2.94.0"
     },
-    "entry": "dist/extension.js",
-    "server": "dist/server.js",
     "contributes": {
-        "views": [
-            {
-                "id": "knowledge",
-                "label": "Knowledge",
-                "surface": "sandbox"
-            }
-        ],
-        "files": [
-            {
-                "path": "knowledge/",
-                "invalidates": [
-                    "knowledge"
-                ]
-            }
-        ],
+        "notes": {
+            "folder": "knowledge",
+            "setting": "folder",
+            "reader": "kb read"
+        },
         "settings": [
             {
                 "key": "folder",
                 "type": "string",
                 "title": "Knowledge folder",
-                "description": "Workspace folder holding the notes. Point it at a folder of notes you already sync if you have one. Live refresh follows the default folder; elsewhere the view catches up on its own poll.",
+                "description": "Workspace folder holding the notes. Point it at a folder of notes you already keep if you have one: agents read those, and none is ever removed from it.",
                 "default": "knowledge",
                 "env": "KB_FOLDER"
             }

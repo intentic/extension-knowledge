@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildIndex } from "./index-notes.js";
 import type { NoteFile } from "./note.js";
-import { neighbourhood, search } from "./query.js";
+import { nearDuplicate, neighbourhood, search } from "./query.js";
 
 const file = (path: string, content: string, modifiedAt = 1_700_000_000_000): NoteFile => ({
     path,
@@ -21,6 +21,37 @@ const index = buildIndex([
 ]);
 
 const paths = (hits: readonly { path: string }[]): string[] => hits.map((hit) => hit.path);
+
+describe(`search for several words`, () => {
+    const decisions = buildIndex([
+        file(`decision/main-browser.md`, `---\ntype: decision\ntitle: Intentic Browser is meant to be the main browser\ntags: [product]\n---\nWindows uses WebView2. Linux uses WebKitGTK.`),
+        file(`decision/failover.md`, `---\ntype: decision\ntitle: Platform failover to the home server\n---\nThe database is copied every minute.`),
+        file(`decision/those.md`, `---\ntype: decision\ntitle: Those who ask\n---\nNothing here.`),
+    ]);
+
+    it(`finds a note holding every word, wherever they stand`, () => {
+        expect(paths(search(decisions, { query: `browser engine webview2 linux` }))).toEqual([`decision/main-browser.md`]);
+        expect(paths(search(decisions, { query: `what was decided about the main browser` }))).toEqual([`decision/main-browser.md`]);
+        expect(search(decisions, { query: `copied database` })[0]).toMatchObject({ path: `decision/failover.md`, matched: `words`, snippet: `The database is copied every minute.` });
+    });
+
+    it(`shows notes holding only some of the words when none holds them all, and nothing for fewer than half`, () => {
+        expect(paths(search(decisions, { query: `failover database postgres replica` }))).toEqual([`decision/failover.md`]);
+        expect(search(decisions, { query: `failover kubernetes postgres replica` })).toEqual([]);
+        // One that holds them all is the answer, not one of several.
+        expect(paths(search(decisions, { query: `platform failover` }))).toEqual([`decision/failover.md`]);
+    });
+
+    it(`matches a short word whole and a plural by its singular`, () => {
+        expect(search(decisions, { query: `os` })).toHaveLength(1);
+        expect(paths(search(decisions, { query: `servers home` }))).toEqual([`decision/failover.md`]);
+    });
+
+    it(`names the note a new title nearly repeats, and leaves a neighbouring subject alone`, () => {
+        expect(nearDuplicate(decisions, `The main browser is Intentic Browser`)?.path).toBe(`decision/main-browser.md`);
+        expect(nearDuplicate(decisions, `Intentic Browser is the screen of Intentic OS`)).toBeUndefined();
+    });
+});
 
 describe(`search`, () => {
     it(`puts the note actually called that first, ahead of every note that mentions it`, () => {

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { configuredFolder, DEFAULT_FOLDER, deleteNote, indexNotes, readNotes, resolveNote, knowledgeRoot, writeNote } from "./read-notes.js";
+import { configuredFolder, DEFAULT_FOLDER, deleteNote, readNotes, resolveNote, knowledgeRoot, writeNote } from "./read-notes.js";
 
 let workspace: string;
 let root: string;
@@ -117,15 +117,5 @@ describe(`writeNote and deleteNote`, () => {
         expect(await deleteNote(root, `ada.md`)).toBe(true);
         expect(await deleteNote(root, `ada.md`)).toBe(false);
         expect(await deleteNote(root, `../escaped.md`)).toBe(false);
-    });
-});
-
-describe(`indexNotes`, () => {
-    it(`reads the folder and resolves it into a graph in one step`, async () => {
-        await put(`person/ada.md`, `---\ntype: person\ntitle: Ada Lovelace\nworks_on: ["[[Intentic]]"]\n---\n`);
-        await put(`project/intentic.md`, `---\ntype: project\ntitle: Intentic\n---\n`);
-        const index = await indexNotes(root);
-        expect(index.resolve(`Ada Lovelace`)?.path).toBe(`person/ada.md`);
-        expect(index.backlinks.get(`project/intentic.md`)?.map((edge) => edge.relation)).toEqual([`works_on`]);
     });
 });

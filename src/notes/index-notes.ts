@@ -2,7 +2,7 @@ import { type NoteFile, parseNote, type ParsedNote } from "./note.js";
 import { type Drift, relationDrift, type Vocabulary, readVocabulary, typeDrift, VOCABULARY_TYPE } from "./vocabulary.js";
 
 // The knowledge base, resolved: the one place a pile of files becomes a graph. Nothing is stored, since parsing a few
-// thousand markdown files takes milliseconds; the backend and the CLI each build one per run and land on the same
+// thousand markdown files takes milliseconds; every run of the CLI builds one and land on the same
 // object.
 
 export interface NoteEdge {

@@ -6,16 +6,22 @@ so it arrives only where someone reaches for it. Moved out of the monorepo at `i
 (`_extensions/knowledge` there; this repository is where it lives now).
 
 A folder of markdown notes that is also a typed graph: the people, projects, decisions and words this work
-happens among, browsable here and queryable by the agent.
+happens among, which agents look up with the `kb` command.
+
+It draws no screen. Until 2.0.0 it had a page of its own under Settings, with a list, a graph and an editor. Hardly
+anybody opened it, while agents opened notes most days, so the sandbox lists the notes now, beside the instruction
+files every turn reads.
 
 ## Responsibilities
 
 - Read a workspace folder of markdown notes (`knowledge/` by default) and resolve it into a graph: what each
   note IS, what it connects to, and what connects to it.
-- Answer questions about that graph (search, filter by kind or tag, neighbourhood, backlinks) from its own
-  backend, so the browser never fetches the knowledge base in order to grep it.
-- Let the owner read, correct and delete a note, and see what is unfinished about the knowledge base as a whole.
-- Give the AGENT the same knowledge base through the `kb` CLI and the `knowledge` skill, driving the same engine.
+- Answer questions about that graph through the `kb` CLI: search, filter by kind or tag, neighbourhood, backlinks,
+  and what is unfinished about the knowledge base as a whole.
+- Tell agents when to look something up and when to write something down (the `knowledge` skill).
+- Declare the folder as notes (`contributes.notes`), which is all the sandbox needs to list them under Agent ▸
+  Instructions, count which conversations opened each, show a note under the answer that wrote it, and remove the
+  ones nobody opens.
 - Connect the owner's own **Obsidian** vault (the `obsidian` capability card), and carry notes between it and
   the workspace folder in both directions: reading the vault's notes with this same parser, so a note means
   one thing whichever side it is on.
@@ -42,7 +48,7 @@ express a typed graph, so this reads the one it was already expressing.
 - [src/notes/vocabulary.ts](src/notes/vocabulary.ts): the words the knowledge base has adopted, and the drift report
   that keeps them a habit rather than a gate.
 - [src/notes/read-notes.ts](src/notes/read-notes.ts): the only file-touching module, so everything above it
-  stays pure and the browser half can import its types.
+  stays pure.
 - [src/cli/kb.ts](src/cli/kb.ts): the `kb` CLI (`contributes.bin`), built to `dist/bin/kb`.
 - [src/cli/obsidian.ts](src/cli/obsidian.ts), the `obsidian` CLI beside it, built to `dist/bin/obsidian`: the
   owner's live vault, and `pull`/`push` between it and the workspace folder.
@@ -52,50 +58,33 @@ express a typed graph, so this reads the one it was already expressing.
   transport that are not incidental: the host is `host.docker.internal`, and the certificate is self-signed.
 - [skills/obsidian/SKILL.md](skills/obsidian/SKILL.md), the card's cheatsheet: which knowledge base to look in
   first, and that writing to somebody's vault is off until they turn it on.
-- [src/server/server.ts](src/server/server.ts): the backend half (`activateServer`), built to `dist/server.js`.
-- [src/contract.ts](src/contract.ts): the extension's OWN wire contract, imported by both halves so their wire
-  cannot drift.
-- [src/KnowledgeView.vue](src/KnowledgeView.vue), the section: search, the list, the note, the health strip.
-- [src/KnowledgePane.vue](src/KnowledgePane.vue), one note, and what it is connected to. Everything on it is changed
-  where it is read: the title in place, the kind by pressing its badge, each header property as its own field
-  ([NoteProperties.vue](src/NoteProperties.vue)), and the prose as a document that takes the caret and saves itself
-  ([NoteBody.vue](src/NoteBody.vue)). Each change rewrites only its own lines of the file (`setField` and `setBody` in
-  [src/notes/frontmatter.ts](src/notes/frontmatter.ts)), one after another ([src/noteWriter.ts](src/noteWriter.ts)).
-  The frame (actions, delete confirmation, errors) is the kit's `<NoteEditor>`.
-- [src/noteWriter.ts](src/noteWriter.ts), the note writer: module state per sandbox, shared by every pane, not one
-  pane's. The prose writes itself once more as the reader leaves, so a write routinely outlives the pane that made it;
-  when the writer was the pane's (until 2026-12-16), a write that failed then lost the words it carried and its error
-  with the pane. Now a failed change stays with its note, with any prose that did not reach the file: the note's pane
-  shows it, the section names it for every other note and offers to save the words again.
 - [plugin/skills/knowledge/SKILL.md](plugin/skills/knowledge/SKILL.md): when the agent reads the knowledge base and
   when it writes to it.
 
 ## How it fits
 
-A **section of the sandbox hub**: reached from the sandbox chip, not from a rail tile. This is what is known
-about the world the work happens in, as opposed to the work itself. It has nothing to announce, so it can never
-badge, and a permanent unlabelled rail icon that never lights up spends a scarce seat to say nothing.
+Agents carry `AGENTS.md` into every turn whether they need it or not. A note costs nothing until somebody looks it up,
+which is why what is only sometimes needed belongs here. The sandbox shows the two as neighbours for the same reason.
 
-The half that gets used constantly is the CLI, not the panel: the agent looks the knowledge base up before answering
-questions about the owner's world, and writes to it when it learns something durable. The panel is where the
-owner reads what it believes and corrects it.
+**What keeps it from only growing** is split in two. The sandbox removes a note no conversation opened in 60 days of
+work, sooner when the folder is over 150 KB, through the workspace trash; `keep: true` in a note's header exempts it.
+This package stops the other half at the door: `kb new` refuses a second note on a subject that has one, and `kb
+remove` deletes one.
 
 ## Conventions & gotchas
 
 - **The notes are files, not a database.** That is what makes them greppable, git-able, openable in Obsidian,
   and editable by the agent that wrote them without a write API in between.
-- **The index is built per request and never cached.** Everything shown is derived from the folder, and the
-  folder is edited out of band constantly: by the agent's file tools, by `kb`, by whatever syncs a knowledge base in. A
-  few hundred short notes parse in milliseconds; a stale panel costs the feature its credibility. If a knowledge base
-  ever outgrows a scan, the answer is a watcher, not a cache with a guessed lifetime.
-- **One engine, two callers.** The CLI is *built* from this package's TypeScript rather than hand-written as
-  plain ESM (documentation's `intentic-docs` is), because a second implementation of the parser would be a
-  knowledge base that quietly disagrees with itself depending on who asked.
+- **`kb read` prints the note's path alone on its first line, and nothing else does.** That line is how the sandbox
+  knows a conversation opened the note (`contributes.notes.reader`), so a listing puts the title on the path's line. A
+  search that offered a note is not somebody opening it.
+- **A search matches words, not a phrase.** Until 2.0.0 the whole query was one literal string, and most searches of
+  several words found nothing, some of them for a note that was there.
+- **The index is built per run and never cached.** The folder is edited out of band constantly: by the agent's file
+  tools, by `kb`, by whatever syncs a knowledge base in. A few hundred short notes parse in milliseconds.
 - **The vocabulary is a habit, not a gate.** An undeclared kind works immediately and is reported as drift.
   Enforcing it would fail a capture at the exact moment the fact was in hand, which is the moment the whole
   feature exists to survive.
-- **Nothing is seeded on a read.** The starter vocabulary is written only when the owner presses the button in
-  the empty state, and never over a knowledge base that already has one.
 - **`contributes.bin` needs the exec bit.** The daemon puts the directory on PATH; PATH resolution skips a file
   without it. The image chmods `dist/bin`: before that was true, three shipped extension CLIs were announced
   to the agent and could not be run.
@@ -114,21 +103,16 @@ owner reads what it believes and corrects it.
 
 ```sh
 pnpm install     # pnpm, not npm: pnpm-workspace.yaml carries the build approvals the install needs
-pnpm build       # dist/ — the UI bundle the host blob-imports, the backend bundle the daemon's backend host runs, and the CLIs contributes.bin puts on the agent's PATH
+pnpm build       # dist/bin, the CLIs contributes.bin puts on the agent's PATH
 pnpm typecheck
-pnpm test        # the source (vitest), then the manifest and the BUILT bundle against a host stub (node --test)
+pnpm test        # the source (vitest), then the manifest and the BUILT commands (node --test)
 ```
 
 `dist/` **is committed**: there is no build step at install time, so the sha you publish is literally the code
-that runs in the owner's browser. Build before the commit, or a stale `dist` publishes stale behaviour under a
-sha whose source says otherwise; `test/activate.test.mjs` runs against `dist/`, never `src/`, for that reason.
+that runs on the agent's PATH. Build before the commit, or a stale `dist` publishes stale behaviour under a sha whose
+source says otherwise; `test/kb.test.mjs` runs `dist/bin/kb`, never `src/`, for that reason.
 
 Publishing is a commit on `main` and a pull request against
 [`intentic/registry`](https://github.com/intentic/registry) moving this extension's listing to the new sha. The
 listing pins a commit, so fixing the code and leaving the listing is the one failure that reaches nobody but the
 installer: **bumping `engines` means opening the listing pull request in the same sitting.**
-
-The bundle inlines `@intentic/sandbox-contract` and `@intentic/extension-manifest` (and zod with them), since the host
-publishes only `vue`, `@tanstack/vue-query`, `@intentic/extension-api` and `@intentic/extension-ui` to an installed
-bundle. Narrowing the routes this extension reads to a `wire.ts` of its own, the way `intentic/extension-logs`
-did, is the follow-up that makes it a version boundary rather than a coincidence.

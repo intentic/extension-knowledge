@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 //#region node_modules/.pnpm/@intentic+base@1.323.0/node_modules/@intentic/base/dist/errors.js
 var errorMessage = (error) => error instanceof Error ? error.message : String(error);
 //#endregion
@@ -101,6 +101,47 @@ var formatFrontmatter = (fields, body) => {
 	}
 	return `---\n${lines.join("\n")}\n---\n${body.replace(/^\n+/, "")}`;
 };
+var OPENING_FENCE = /^---[ \t]*\r?\n/;
+var setField = (content, key, values) => {
+	const match = FRONTMATTER.exec(content);
+	const kept = values.map((value) => value.trim()).filter((value) => value !== "");
+	if (match === null) return kept.length === 0 ? content : `---\n${fieldLines(key, kept, void 0).join("\n")}\n---\n${content}`;
+	const newline = match[0].includes("\r\n") ? "\r\n" : "\n";
+	const innerStart = OPENING_FENCE.exec(content)?.[0].length ?? 0;
+	const inner = match[1] ?? "";
+	const lines = inner.split(/\r?\n/);
+	const at = lines.findIndex((line) => !/^[ \t]/.test(line) && keyLine(line)?.[0] === key);
+	let next;
+	if (at === -1) {
+		if (kept.length === 0) return content;
+		next = [...lines, ...fieldLines(key, kept, void 0)];
+	} else {
+		let last = at;
+		for (let j = at + 1; j < lines.length; j++) {
+			const line = lines[j] ?? "";
+			if (line.trim() === "") continue;
+			if (!/^[ \t]/.test(line)) break;
+			last = j;
+		}
+		next = [
+			...lines.slice(0, at),
+			...kept.length === 0 ? [] : fieldLines(key, kept, lines.slice(at, last + 1)),
+			...lines.slice(last + 1)
+		];
+	}
+	const body = content.slice(match[0].length);
+	if (next.every((line) => line.trim() === "")) return body;
+	return `${content.slice(0, innerStart)}${next.join(newline)}${content.slice(innerStart + inner.length)}`;
+};
+var fieldLines = (key, values, was) => {
+	const inline = was === void 0 ? void 0 : keyLine(was[0] ?? "")?.[1] ?? "";
+	if (inline === "" && was !== void 0 && was.length > 1) {
+		const indent = /^[ \t]*-[ \t]*/.exec(was.find((line) => blockItem(line) !== void 0) ?? "")?.[0] ?? "  - ";
+		return [`${key}:`, ...values.map((value) => `${indent}${emit$1(value)}`)];
+	}
+	if (values.length === 1 && !(inline?.startsWith("[") ?? false)) return [`${key}: ${emit$1(values[0] ?? "")}`];
+	return [`${key}: [${values.map(emit$1).join(", ")}]`];
+};
 //#endregion
 //#region src/notes/wiki-links.ts
 var wikiLinksIn = (text) => {
@@ -135,7 +176,8 @@ var RESERVED = /* @__PURE__ */ new Set([
 	"created",
 	"updated",
 	"types",
-	"relations"
+	"relations",
+	"keep"
 ]);
 var INLINE_TAG = /(?:^|\s)#([a-z0-9][\w/-]*)/giu;
 var slugOf = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
@@ -396,20 +438,67 @@ var scoreNote = (note, needle) => {
 		snippet: line
 	};
 };
+var COMMON = new Set("a an and are as at be by did do does for from has have how in is it its not of on or should that the their this to was we were what when where which who why will with".split(" "));
+var wordsOf = (text) => {
+	const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+	const telling = words.filter((word) => !COMMON.has(word));
+	return telling.length === 0 ? words : telling;
+};
+var holds = (text, word) => {
+	if (word.length < 4) return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(word);
+	const lower = text.toLowerCase();
+	return lower.includes(word) || word.length > 4 && word.endsWith("s") && lower.includes(word.slice(0, -1));
+};
+var wordScore = (note, word) => {
+	if ([
+		note.title,
+		note.slug,
+		...note.aliases
+	].some((name) => holds(name, word))) return TITLE_CONTAINS;
+	if (note.tags.some((tag) => holds(tag, word)) || note.type !== void 0 && holds(note.type, word)) return TAG_OR_TYPE;
+	if (factsOf(note).some(([, values]) => values.some((value) => holds(value, word)))) return FIELD;
+	return holds(note.body, word) ? BODY : 0;
+};
+var bestLine = (note, words) => {
+	let best;
+	for (const line of note.body.split(/\r?\n/)) {
+		const held = words.filter((word) => holds(line, word)).length;
+		if (held > (best?.held ?? 0)) best = {
+			line,
+			held
+		};
+	}
+	return best === void 0 ? void 0 : plainly(best.line);
+};
+var scoreWords = (note, words) => {
+	const scores = words.map((word) => wordScore(note, word));
+	const covered = scores.filter((score) => score > 0).length / words.length;
+	return covered < .5 ? void 0 : {
+		score: .9 * scores.reduce((sum, score) => sum + score, 0) / words.length,
+		matched: "words",
+		snippet: bestLine(note, words),
+		covered
+	};
+};
 var search = (index, filters) => {
 	const needle = filters.query?.trim().toLowerCase() ?? "";
 	const linkedTo = filters.linkedTo === void 0 ? void 0 : index.resolve(filters.linkedTo)?.path;
 	const linked = linkedTo === void 0 ? void 0 : new Set((index.backlinks.get(linkedTo) ?? []).map((edge) => edge.from));
+	const words = wordsOf(needle);
 	const hits = [];
 	for (const note of index.notes) {
 		if (filters.type !== void 0 && note.type?.toLowerCase() !== filters.type.toLowerCase()) continue;
 		if (filters.tag !== void 0 && !note.tags.includes(filters.tag.toLowerCase())) continue;
 		if (linked !== void 0 && !linked.has(note.path)) continue;
-		const scored = needle === "" ? {
+		const phrase = needle === "" ? {
 			score: 0,
 			matched: "all",
 			snippet: void 0
 		} : scoreNote(note, needle);
+		const scored = phrase === void 0 ? scoreWords(note, words) : {
+			...phrase,
+			covered: 1
+		};
 		if (scored === void 0) continue;
 		hits.push({
 			path: note.path,
@@ -419,10 +508,26 @@ var search = (index, filters) => {
 			modifiedAt: note.modifiedAt,
 			matched: scored.matched,
 			snippet: scored.snippet,
-			score: scored.score
+			score: scored.score,
+			covered: scored.covered
 		});
 	}
-	return hits.toSorted((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path)).slice(0, filters.limit ?? DEFAULT_LIMIT);
+	const whole = hits.filter(({ covered }) => covered === 1);
+	return (whole.length > 0 ? whole : hits).map(({ covered: _covered, ...hit }) => hit).toSorted((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path)).slice(0, filters.limit ?? DEFAULT_LIMIT);
+};
+var alike = (a, b) => {
+	const shared = a.filter((word) => b.includes(word)).length;
+	return shared === 0 ? 0 : shared / (/* @__PURE__ */ new Set([...a, ...b])).size;
+};
+var SAME_SUBJECT = .6;
+/** The note whose name says nearly the same as this one, if there is one: what a second note on a subject is stopped by. */
+var nearDuplicate = (index, title) => {
+	const words = wordsOf(title);
+	const closest = index.notes.map((note) => ({
+		note,
+		score: Math.max(...[note.title, ...note.aliases].map((name) => alike(words, wordsOf(name))))
+	})).toSorted((a, b) => b.score - a.score)[0];
+	return closest !== void 0 && closest.score >= SAME_SUBJECT ? closest.note : void 0;
 };
 var MAX_NODES = 60;
 var neighbourhood = (index, focus, depth) => {
@@ -541,12 +646,24 @@ var writeNote = async (root, name, content) => {
 	await writeFile(target, content);
 	return true;
 };
+var deleteNote = async (root, name) => {
+	const target = resolveNote(root, name);
+	if (target === void 0) return false;
+	try {
+		if (!(await stat(target)).isFile()) return false;
+	} catch {
+		return false;
+	}
+	await rm(target);
+	return true;
+};
 //#endregion
 //#region src/cli/args.ts
 var SWITCHES = /* @__PURE__ */ new Set([
 	"json",
 	"help",
-	"all"
+	"all",
+	"anyway"
 ]);
 var parseArgs = (argv) => {
 	const positionals = [];
@@ -621,20 +738,25 @@ var USAGE = `kb, the knowledge base: notes, the things in them, and how they con
   kb read <name>              one note, with what it links to and what links to it
   kb links <name>             just the connections, both directions
   kb graph <name>             everything within a few steps        [--depth]
-  kb new <title>              write a correctly shaped note        [--type --tag --link rel=target --body --path]
+  kb new <title>              write a correctly shaped note        [--type --tag --link rel=target --body --path --anyway]
   kb set <name> <field> [v…]  replace a header field (no value clears it)
   kb link <name> <rel> <to>   connect two notes by a named relationship
+  kb remove <name>            delete a note, and say what still links to it
   kb check                    broken links, orphans, vocabulary drift, unreadable headers
   kb vocab                    the kinds and relationships this knowledge base has adopted
 
 A <name> is anything that names a note: its title, an alias, its filename or its path.
+find matches notes holding every word, wherever they stand; if none does, the ones holding most of them.
+new stops at a note already named nearly the same; --anyway writes a second one.
+The sandbox removes a note no conversation has opened in a long while, unless its header says keep: true.
 Add --json to any of these. Knowledge folder: $KB_FOLDER (default "knowledge/" in the workspace).`;
 var chips = (note) => [note.type, ...note.tags.map((tag) => `#${tag}`)].filter((chip) => chip !== void 0 && chip !== "").join(" ");
+var shown = (path) => path;
 var arrow = (edge, index, direction) => {
 	const other = direction === "out" ? edge.to : edge.from;
 	const name = other === void 0 ? `${edge.target} (not written yet)` : index.byPath.get(other)?.title ?? other;
 	const relation = edge.relation ?? "mentions";
-	return `  ${direction === "out" ? "→" : "←"} ${relation}  ${name}${other === void 0 ? "" : `  ${other}`}`;
+	return `  ${direction === "out" ? "→" : "←"} ${relation}  ${name}${other === void 0 ? "" : `  ${shown(other)}`}`;
 };
 var connections = (note, index) => {
 	const out = (index.outgoing.get(note.path) ?? []).map((edge) => arrow(edge, index, "out"));
@@ -642,7 +764,7 @@ var connections = (note, index) => {
 	return [...out.length === 0 ? [] : ["links to:", ...out], ...back.length === 0 ? [] : ["linked from:", ...back]];
 };
 var noteText = (note, index, body) => [
-	note.path,
+	shown(note.path),
 	[note.title, chips(note)].filter((part) => part !== "").join("  ·  "),
 	...factsOf(note).map(([key, values]) => `  ${key}: ${values.join(", ")}`),
 	...body ? [
@@ -653,7 +775,7 @@ var noteText = (note, index, body) => [
 	...connections(note, index)
 ].join("\n");
 var noteJson = (note, index) => ({
-	path: note.path,
+	path: shown(note.path),
 	title: note.title,
 	type: note.type,
 	tags: note.tags,
@@ -676,12 +798,14 @@ var out = (value) => {
 };
 var emit = (run, json, text) => out(run.json ? JSON.stringify(json, void 0, 2) : text);
 var findNote = (index, name) => {
-	return index.resolve(name) ?? index.byPath.get(name) ?? {
+	const home = shown("");
+	const own = name.startsWith(home) ? name.slice(home.length) : name;
+	return index.resolve(own) ?? index.byPath.get(own) ?? {
 		missing: name,
 		near: search(index, {
 			query: name,
 			limit: 5
-		}).map((hit) => `${hit.title}  ${hit.path}`)
+		}).map((hit) => `${hit.title}  ${shown(hit.path)}`)
 	};
 };
 var isNote = (value) => !("missing" in value);
@@ -697,11 +821,10 @@ var findVerb = (run, index) => {
 		emit(run, { hits: [] }, "nothing in the knowledge base matches.");
 		return 1;
 	}
-	emit(run, { hits }, hits.map((hit) => [
-		`${hit.path}`,
-		`  ${[hit.title, [hit.type, ...hit.tags.map((tag) => `#${tag}`)].filter(Boolean).join(" ")].filter(Boolean).join("  ·  ")}`,
-		hit.snippet === void 0 ? void 0 : `  ${hit.snippet}`
-	].filter((line) => line !== void 0).join("\n")).join("\n"));
+	emit(run, { hits: hits.map((hit) => ({
+		...hit,
+		path: shown(hit.path)
+	})) }, hits.map((hit) => [`${shown(hit.path)}  ${[hit.title, [hit.type, ...hit.tags.map((tag) => `#${tag}`)].filter(Boolean).join(" ")].filter(Boolean).join("  ·  ")}`, hit.snippet === void 0 ? void 0 : `  ${hit.snippet}`].filter((line) => line !== void 0).join("\n")).join("\n"));
 	return 0;
 };
 var readVerb = (run, index, withBody) => {
@@ -729,7 +852,7 @@ var graphVerb = (run, index) => {
 		`${view.nodes.length} notes within ${depth} ${depth === 1 ? "step" : "steps"} of ${view.focus}`,
 		"",
 		"notes:",
-		...view.nodes.map((node) => `  ${node.depth === 0 ? "" : `${"·".repeat(node.depth)} `}${node.title}${node.type === void 0 ? "" : `  (${node.type})`}  ${node.path}`),
+		...view.nodes.map((node) => `  ${node.depth === 0 ? "" : `${"·".repeat(node.depth)} `}${node.title}${node.type === void 0 ? "" : `  (${node.type})`}  ${shown(node.path)}`),
 		"",
 		"connections:",
 		...view.edges.map((edge) => `  ${edge.from} —${edge.relation ?? "mentions"}→ ${edge.to}`),
@@ -737,23 +860,24 @@ var graphVerb = (run, index) => {
 	].join("\n"));
 	return 0;
 };
-var brokenLine = (link) => `  ${link.from} → [[${link.target}]]${link.relation === void 0 ? "" : ` (${link.relation})`}`;
-var driftLine = (drift) => `  ${drift.word}  ×${drift.uses}  ${drift.notes.join(" ")}`;
+var brokenLine = (link) => `  ${shown(link.from)} → [[${link.target}]]${link.relation === void 0 ? "" : ` (${link.relation})`}`;
+var driftLine = (drift) => `  ${drift.word}  ×${drift.uses}  ${drift.notes.map((path) => shown(path)).join(" ")}`;
 var section = (heading, lines) => lines.length === 0 ? [] : [
 	"",
 	heading,
 	...lines
 ];
+var named = (index, path) => `  ${shown(path)}  ${index.byPath.get(path)?.title ?? ""}`.trimEnd();
 var checkVerb = (run, index) => {
 	const report = overviewOf(index);
 	const body = [
 		...section(`links to notes nobody has written (${report.broken.length}):`, report.broken.map(brokenLine)),
-		...section(`notes nothing links to and which link to nothing (${report.orphans.length}):`, report.orphans.map((path) => `  ${path}`)),
-		...section(`notes with no type, invisible to every typed question (${report.untyped.length}):`, report.untyped.map((path) => `  ${path}`)),
+		...section(`notes nothing links to and which link to nothing (${report.orphans.length}):`, report.orphans.map((path) => named(index, path))),
+		...section(`notes with no type, invisible to every typed question (${report.untyped.length}):`, report.untyped.map((path) => named(index, path))),
 		...section(`kinds the vocabulary has not adopted:`, report.typeDrift.map(driftLine)),
 		...section(`relationships the vocabulary has not adopted:`, report.relationDrift.map(driftLine)),
-		...section(`headers this reader could not parse:`, report.unreadable.map((entry) => `  ${entry.path}  ${entry.keys.join(", ")}`)),
-		...section(`names that match more than one note:`, report.ambiguous.map((entry) => `  ${entry.name}  ${entry.notes.join(" ")}`))
+		...section(`headers this reader could not parse:`, report.unreadable.map((entry) => `  ${shown(entry.path)}  ${entry.keys.join(", ")}`)),
+		...section(`names that match more than one note:`, report.ambiguous.map((entry) => `  ${entry.name}  ${entry.notes.map((path) => shown(path)).join(" ")}`))
 	];
 	const tally = `${report.noteCount} notes, ${report.linkCount} links.`;
 	emit(run, report, body.length === 0 ? `${tally} Nothing to fix.` : [tally, ...body].join("\n"));
@@ -767,7 +891,7 @@ var vocabVerb = (run, index) => {
 	}
 	const note = index.byPath.get(vocabulary.path);
 	emit(run, vocabulary, [
-		`${vocabulary.path}`,
+		`${shown(vocabulary.path)}  ${note?.title ?? ""}`.trimEnd(),
 		`kinds: ${vocabulary.types.join(", ")}`,
 		`relationships: ${vocabulary.relations.join(", ")}`,
 		"",
@@ -783,11 +907,20 @@ var newVerb = async (run, index) => {
 	}
 	const type = flag(run.args, "type");
 	const path = flag(run.args, "path") ?? `${type === void 0 ? "" : `${type}/`}${slugify(title)}.md`;
-	if (index.byPath.get(path) !== void 0) {
+	if (index.byPath.has(path)) {
 		emit(run, {
 			error: "already there",
-			path
-		}, `${path} already exists, kb set, or pick another --path.`);
+			path: shown(path)
+		}, `${shown(path)} already exists, kb set, or pick another --path.`);
+		return 2;
+	}
+	const close = has(run.args, "anyway") ? void 0 : nearDuplicate(index, title);
+	if (close !== void 0) {
+		emit(run, {
+			error: "nearly there already",
+			path: shown(close.path),
+			title: close.title
+		}, `not written: there is a note named nearly that already.\n  ${shown(close.path)}  ${close.title}\nEdit that one, or run this again with --anyway for a second note.`);
 		return 2;
 	}
 	const fields = new Map([
@@ -801,14 +934,14 @@ var newVerb = async (run, index) => {
 		emit(run, {
 			error: "bad path",
 			path
-		}, `${path} is not a markdown file inside the knowledge base.`);
+		}, `${shown(path)} is not a markdown file inside the knowledge base.`);
 		return 2;
 	}
 	emit(run, {
-		path,
+		path: shown(path),
 		title,
 		type
-	}, `wrote ${path}`);
+	}, `wrote ${shown(path)}`);
 	return 0;
 };
 var writeField = async (run, index, name, field, values) => {
@@ -817,21 +950,18 @@ var writeField = async (run, index, name, field, values) => {
 		emit(run, found, `no note named "${found.missing}".`);
 		return 1;
 	}
-	const fields = new Map(found.fields);
-	if (values.length === 0) fields.delete(field);
-	else fields.set(field, values);
-	if (!await writeNote(run.root, found.path, formatFrontmatter(fields, found.body))) {
+	if (!await writeNote(run.root, found.path, setField(found.content, field, values))) {
 		emit(run, {
 			error: "bad path",
 			path: found.path
-		}, `${found.path} is not writable as a note.`);
+		}, `${shown(found.path)} is not writable as a note.`);
 		return 2;
 	}
 	emit(run, {
-		path: found.path,
+		path: shown(found.path),
 		field,
 		values
-	}, `${found.path}  ${field}: ${values.length === 0 ? "(cleared)" : values.join(", ")}`);
+	}, `${shown(found.path)}  ${field}: ${values.length === 0 ? "(cleared)" : values.join(", ")}`);
 	return 0;
 };
 var setVerb = async (run, index) => {
@@ -857,6 +987,25 @@ var linkVerb = async (run, index) => {
 	const merged = [.../* @__PURE__ */ new Set([...found.fields.get(relation) ?? [], ...wanted])];
 	return writeField(run, index, found.path, relation, merged);
 };
+var removeVerb = async (run, index) => {
+	const name = run.args.positionals.join(" ");
+	if (name === "") {
+		emit(run, { error: "which note?" }, "which note? kb remove <name>");
+		return 2;
+	}
+	const found = findNote(index, name);
+	if (!isNote(found)) {
+		emit(run, found, `no note named "${found.missing}".`);
+		return 1;
+	}
+	await deleteNote(run.root, found.path);
+	const linking = [...new Set((index.backlinks.get(found.path) ?? []).map((edge) => edge.from))];
+	emit(run, {
+		removed: shown(found.path),
+		linkedFrom: linking.map((path) => shown(path))
+	}, [`removed ${shown(found.path)}  ${found.title}`, ...linking.length === 0 ? [] : ["still linked from:", ...linking.map((path) => named(index, path))]].join("\n"));
+	return 0;
+};
 var workspaceRoot = () => process.env["WORKSPACE_ROOT"] ?? "/work";
 var main = async () => {
 	const args = parseArgs(process.argv.slice(2));
@@ -866,6 +1015,8 @@ var main = async () => {
 	}
 	const workspace = workspaceRoot();
 	const root = knowledgeRoot(workspace, process.env["KB_FOLDER"] ?? await configuredFolder(workspace));
+	const home = relative(workspace, root).split(sep).join("/");
+	shown = (path) => `${home}/${path}`;
 	const run = {
 		args,
 		root,
@@ -899,6 +1050,7 @@ var main = async () => {
 		case "new": return newVerb(run, index);
 		case "set": return setVerb(run, index);
 		case "link": return linkVerb(run, index);
+		case "remove": return removeVerb(run, index);
 		default:
 			out(`kb: no verb "${args.verb}".\n\n${USAGE}`);
 			return 2;

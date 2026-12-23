@@ -1,7 +1,7 @@
 import type { ParsedNote } from "./note.js";
 
 // The vocabulary a knowledge base has agreed to (types and relationships), stored as a note, not an enforced schema: an
-// undeclared kind must still capture immediately. Undeclared use is reported as drift (panel overview, `kb check`), not
+// undeclared kind must still capture immediately. Undeclared use is reported as drift (`kb check`), not
 // blocked.
 
 // Any note may claim the role by its type; the underscore keeps the conventional one atop a sorted listing.
@@ -11,7 +11,7 @@ export const VOCABULARY_PATH = "_vocabulary.md";
 export interface Vocabulary {
     readonly types: readonly string[];
     readonly relations: readonly string[];
-    // Note it was read from, so the panel can open it; undefined means none declared, a legitimate state.
+    // Note it was read from, so `kb vocab` can name it; undefined means none declared, a legitimate state.
     readonly path: string | undefined;
 }
 

@@ -135,7 +135,8 @@ var RESERVED = /* @__PURE__ */ new Set([
 	"created",
 	"updated",
 	"types",
-	"relations"
+	"relations",
+	"keep"
 ]);
 var INLINE_TAG = /(?:^|\s)#([a-z0-9][\w/-]*)/giu;
 var slugOf = (path) => path.slice(path.lastIndexOf("/") + 1).replace(/\.md$/i, "");
@@ -344,20 +345,67 @@ var scoreNote = (note, needle) => {
 		snippet: line
 	};
 };
+var COMMON = new Set("a an and are as at be by did do does for from has have how in is it its not of on or should that the their this to was we were what when where which who why will with".split(" "));
+var wordsOf = (text) => {
+	const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+	const telling = words.filter((word) => !COMMON.has(word));
+	return telling.length === 0 ? words : telling;
+};
+var holds = (text, word) => {
+	if (word.length < 4) return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(word);
+	const lower = text.toLowerCase();
+	return lower.includes(word) || word.length > 4 && word.endsWith("s") && lower.includes(word.slice(0, -1));
+};
+var wordScore = (note, word) => {
+	if ([
+		note.title,
+		note.slug,
+		...note.aliases
+	].some((name) => holds(name, word))) return TITLE_CONTAINS;
+	if (note.tags.some((tag) => holds(tag, word)) || note.type !== void 0 && holds(note.type, word)) return TAG_OR_TYPE;
+	if (factsOf(note).some(([, values]) => values.some((value) => holds(value, word)))) return FIELD;
+	return holds(note.body, word) ? BODY : 0;
+};
+var bestLine = (note, words) => {
+	let best;
+	for (const line of note.body.split(/\r?\n/)) {
+		const held = words.filter((word) => holds(line, word)).length;
+		if (held > (best?.held ?? 0)) best = {
+			line,
+			held
+		};
+	}
+	return best === void 0 ? void 0 : plainly(best.line);
+};
+var scoreWords = (note, words) => {
+	const scores = words.map((word) => wordScore(note, word));
+	const covered = scores.filter((score) => score > 0).length / words.length;
+	return covered < .5 ? void 0 : {
+		score: .9 * scores.reduce((sum, score) => sum + score, 0) / words.length,
+		matched: "words",
+		snippet: bestLine(note, words),
+		covered
+	};
+};
 var search = (index, filters) => {
 	const needle = filters.query?.trim().toLowerCase() ?? "";
 	const linkedTo = filters.linkedTo === void 0 ? void 0 : index.resolve(filters.linkedTo)?.path;
 	const linked = linkedTo === void 0 ? void 0 : new Set((index.backlinks.get(linkedTo) ?? []).map((edge) => edge.from));
+	const words = wordsOf(needle);
 	const hits = [];
 	for (const note of index.notes) {
 		if (filters.type !== void 0 && note.type?.toLowerCase() !== filters.type.toLowerCase()) continue;
 		if (filters.tag !== void 0 && !note.tags.includes(filters.tag.toLowerCase())) continue;
 		if (linked !== void 0 && !linked.has(note.path)) continue;
-		const scored = needle === "" ? {
+		const phrase = needle === "" ? {
 			score: 0,
 			matched: "all",
 			snippet: void 0
 		} : scoreNote(note, needle);
+		const scored = phrase === void 0 ? scoreWords(note, words) : {
+			...phrase,
+			covered: 1
+		};
 		if (scored === void 0) continue;
 		hits.push({
 			path: note.path,
@@ -367,10 +415,12 @@ var search = (index, filters) => {
 			modifiedAt: note.modifiedAt,
 			matched: scored.matched,
 			snippet: scored.snippet,
-			score: scored.score
+			score: scored.score,
+			covered: scored.covered
 		});
 	}
-	return hits.toSorted((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path)).slice(0, filters.limit ?? DEFAULT_LIMIT);
+	const whole = hits.filter(({ covered }) => covered === 1);
+	return (whole.length > 0 ? whole : hits).map(({ covered: _covered, ...hit }) => hit).toSorted((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path)).slice(0, filters.limit ?? DEFAULT_LIMIT);
 };
 //#endregion
 //#region src/notes/read-notes.ts
@@ -629,7 +679,8 @@ var vaultWalk = async (vault, folder = "") => {
 var SWITCHES = /* @__PURE__ */ new Set([
 	"json",
 	"help",
-	"all"
+	"all",
+	"anyway"
 ]);
 var parseArgs = (argv) => {
 	const positionals = [];

@@ -152,7 +152,7 @@ export const formatFrontmatter = (fields: ReadonlyMap<string, readonly string[]>
     return `---\n${lines.join("\n")}\n---\n${body.replace(/^\n+/, "")}`;
 };
 
-// ONE FIELD CHANGED, AND NOTHING ELSE MOVED: what the panel writes when a value is changed where it is read. Only that
+// ONE FIELD CHANGED, AND NOTHING ELSE MOVED: what `kb set` and `kb link` write. Only that
 // key's own lines are rewritten (its line, and the indented list under it); every other line of the header, comments,
 // order and quoting included, and the whole body, come back byte for byte. A list keeps the shape it was written in
 // (flow stays flow, a block list stays a block list), a new key goes last, and no values at all takes the key out. A file
@@ -210,10 +210,4 @@ const fieldLines = (key: string, values: readonly string[], was: readonly string
         return [`${key}: ${emit(values[0] ?? "")}`];
     }
     return [`${key}: [${values.map(emit).join(", ")}]`];
-};
-
-// The body replaced, the header (fences and all) kept exactly as it is.
-export const setBody = (content: string, body: string): string => {
-    const match = FRONTMATTER.exec(content);
-    return `${match === null ? "" : match[0]}${body}`;
 };

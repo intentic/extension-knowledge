@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatFrontmatter, parseFrontmatter, setBody, setField } from "./frontmatter.js";
+import { formatFrontmatter, parseFrontmatter, setField } from "./frontmatter.js";
 
 const fields = (content: string): Record<string, readonly string[]> => Object.fromEntries(parseFrontmatter(content).fields);
 
@@ -164,12 +164,5 @@ Reviews every schema change.
         expect(setField(`---\r\ntype: person\r\nemployer: Acme\r\n---\r\nbody`, `employer`, [`Initech`])).toBe(
             `---\r\ntype: person\r\nemployer: Initech\r\n---\r\nbody`,
         );
-    });
-});
-
-describe(`setBody`, () => {
-    it(`replaces the prose and keeps the header exactly as written`, () => {
-        expect(setBody(`---\ntype: person # kept\n---\nold`, `new\n`)).toBe(`---\ntype: person # kept\n---\nnew\n`);
-        expect(setBody(`old`, `new`)).toBe(`new`);
     });
 });

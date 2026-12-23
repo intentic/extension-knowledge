@@ -1,10 +1,8 @@
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import { buildIndex, type KnowledgeIndex } from "./index-notes.js";
 import type { NoteFile } from "./note.js";
 
-// The only file-touching module in this directory, so everything else stays pure, testable, and free of node:fs for the
-// browser half. Shared by the backend and the `kb` CLI, so the panel and the agent always read the same knowledge base.
+// The only file-touching module in this directory, so everything else stays pure and testable.
 
 // Notes live here, relative to the workspace root, unless the owner's setting says otherwise.
 export const DEFAULT_FOLDER = "knowledge";
@@ -12,8 +10,8 @@ export const DEFAULT_FOLDER = "knowledge";
 // Directories a knowledge base never keeps notes in; walked past, not read (editor state, checkouts).
 const SKIP_DIRS = new Set([".git", ".obsidian", ".trash", ".intentic", "node_modules", ".cache"]);
 
-// Resolved the same way on both sides: the CLI gets it via the daemon-injected KB_FOLDER env var, the backend reads the
-// same persisted setting. Both fall back to the default folder.
+// The daemon injects the owner's setting as KB_FOLDER; a shell without it reads the same persisted setting. Both fall
+// back to the default folder, which is also the one the manifest declares (`contributes.notes`).
 export const knowledgeRoot = (workspaceRoot: string, configured: string | undefined): string => {
     const folder = configured?.trim();
     if (folder === undefined || folder === "" || folder.split("/").includes("..") || folder.startsWith("/")) {
@@ -89,8 +87,6 @@ export const readNotes = async (root: string): Promise<NoteFile[]> => {
     await walk(root);
     return files;
 };
-
-export const indexNotes = async (root: string): Promise<KnowledgeIndex> => buildIndex(await readNotes(root));
 
 export const writeNote = async (root: string, name: string, content: string): Promise<boolean> => {
     const target = resolveNote(root, name);

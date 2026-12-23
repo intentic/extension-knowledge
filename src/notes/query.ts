@@ -3,7 +3,11 @@ import { factsOf, type ParsedNote } from "./note.js";
 import { wikiLinksIn } from "./wiki-links.js";
 
 // Search, filter, and the neighbourhood around one note. Ranking is explainable, not a second retrieval engine: the
-// note actually named that, then one that goes by that, then notes that mention it. It does no fuzzy prose search.
+// note actually named that, then one that goes by that, then notes that mention it, then notes that hold every word of it
+// somewhere. Only when no note does are the ones holding at least half of the words shown, best covered first.
+//
+// (2026-12-23) Until then the whole query was one literal phrase, so a search of several words found a note only where
+// they stood side by side: 20 of 29 real searches found nothing, several of them for a note that was there.
 
 export interface SearchFilters {
     readonly query?: string | undefined;
@@ -102,11 +106,74 @@ const scoreNote = (note: ParsedNote, needle: string): { score: number; matched: 
     return hits === 0 ? undefined : { score: BODY + Math.min(hits, 8), matched: "body", snippet: line };
 };
 
+// The words of a query worth matching on their own: what every note has cannot tell one from another.
+const COMMON = new Set(
+    "a an and are as at be by did do does for from has have how in is it its not of on or should that the their this to was we were what when where which who why will with".split(" "),
+);
+export const wordsOf = (text: string): readonly string[] => {
+    const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+    const telling = words.filter((word) => !COMMON.has(word));
+    return telling.length === 0 ? words : telling;
+};
+
+// A long word matches inside another ("browser" in "browsers") and a plural matches its singular; a short one only as a
+// whole word, or "os" would match "those".
+const holds = (text: string, word: string): boolean => {
+    if (word.length < 4) {
+        return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).includes(word);
+    }
+    const lower = text.toLowerCase();
+    return lower.includes(word) || (word.length > 4 && word.endsWith("s") && lower.includes(word.slice(0, -1)));
+};
+
+const wordScore = (note: ParsedNote, word: string): number => {
+    if ([note.title, note.slug, ...note.aliases].some((name) => holds(name, word))) {
+        return TITLE_CONTAINS;
+    }
+    if (note.tags.some((tag) => holds(tag, word)) || (note.type !== undefined && holds(note.type, word))) {
+        return TAG_OR_TYPE;
+    }
+    if (factsOf(note).some(([, values]) => values.some((value) => holds(value, word)))) {
+        return FIELD;
+    }
+    return holds(note.body, word) ? BODY : 0;
+};
+
+// The line of prose that holds the most of the words, first one wins.
+const bestLine = (note: ParsedNote, words: readonly string[]): string | undefined => {
+    let best: { readonly line: string; readonly held: number } | undefined;
+    for (const line of note.body.split(/\r?\n/)) {
+        const held = words.filter((word) => holds(line, word)).length;
+        if (held > (best?.held ?? 0)) {
+            best = { line, held };
+        }
+    }
+    return best === undefined ? undefined : plainly(best.line);
+};
+
+interface Scored {
+    readonly score: number;
+    readonly matched: string;
+    readonly snippet: string | undefined;
+    // How much of the query the note holds, 0 to 1.
+    readonly covered: number;
+}
+
+const scoreWords = (note: ParsedNote, words: readonly string[]): Scored | undefined => {
+    const scores = words.map((word) => wordScore(note, word));
+    const covered = scores.filter((score) => score > 0).length / words.length;
+    // Below the phrase itself in the same place, so a note that says exactly that still comes first.
+    return covered < 0.5
+        ? undefined
+        : { score: (0.9 * scores.reduce((sum, score) => sum + score, 0)) / words.length, matched: "words", snippet: bestLine(note, words), covered };
+};
+
 export const search = (index: KnowledgeIndex, filters: SearchFilters): readonly SearchHit[] => {
     const needle = filters.query?.trim().toLowerCase() ?? "";
     const linkedTo = filters.linkedTo === undefined ? undefined : index.resolve(filters.linkedTo)?.path;
     const linked = linkedTo === undefined ? undefined : new Set((index.backlinks.get(linkedTo) ?? []).map((edge) => edge.from));
-    const hits: SearchHit[] = [];
+    const words = wordsOf(needle);
+    const hits: (SearchHit & { readonly covered: number })[] = [];
     for (const note of index.notes) {
         if (filters.type !== undefined && note.type?.toLowerCase() !== filters.type.toLowerCase()) {
             continue;
@@ -118,7 +185,8 @@ export const search = (index: KnowledgeIndex, filters: SearchFilters): readonly 
             continue;
         }
         // No query text means the filters are the query: every note that survives them, newest first.
-        const scored = needle === "" ? { score: 0, matched: "all", snippet: undefined } : scoreNote(note, needle);
+        const phrase = needle === "" ? { score: 0, matched: "all", snippet: undefined } : scoreNote(note, needle);
+        const scored: Scored | undefined = phrase === undefined ? scoreWords(note, words) : { ...phrase, covered: 1 };
         if (scored === undefined) {
             continue;
         }
@@ -131,12 +199,32 @@ export const search = (index: KnowledgeIndex, filters: SearchFilters): readonly 
             matched: scored.matched,
             snippet: scored.snippet,
             score: scored.score,
+            covered: scored.covered,
         });
     }
+    const whole = hits.filter(({ covered }) => covered === 1);
     // Recency breaks ties, so two equally-ranked notes surface the one being worked on.
-    return hits
+    return (whole.length > 0 ? whole : hits)
+        .map(({ covered: _covered, ...hit }) => hit)
         .toSorted((a, b) => b.score - a.score || b.modifiedAt - a.modifiedAt || a.path.localeCompare(b.path))
         .slice(0, filters.limit ?? DEFAULT_LIMIT);
+};
+
+// How much of two names' telling words are the same, 0 to 1.
+const alike = (a: readonly string[], b: readonly string[]): number => {
+    const shared = a.filter((word) => b.includes(word)).length;
+    return shared === 0 ? 0 : shared / new Set([...a, ...b]).size;
+};
+// Two notes on neighbouring subjects share about a third of their words; two on the same one, most of them.
+const SAME_SUBJECT = 0.6;
+
+/** The note whose name says nearly the same as this one, if there is one: what a second note on a subject is stopped by. */
+export const nearDuplicate = (index: KnowledgeIndex, title: string): ParsedNote | undefined => {
+    const words = wordsOf(title);
+    const closest = index.notes
+        .map((note) => ({ note, score: Math.max(...[note.title, ...note.aliases].map((name) => alike(words, wordsOf(name)))) }))
+        .toSorted((a, b) => b.score - a.score)[0];
+    return closest !== undefined && closest.score >= SAME_SUBJECT ? closest.note : undefined;
 };
 
 // The neighbourhood.

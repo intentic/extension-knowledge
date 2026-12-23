@@ -14,10 +14,19 @@ test(`parses with the published schema and installs under the identity the listi
     assert.match(parsed.engines.intentic, /^\^2\./u, `a caret range on a major the host has never heard of is refused silently`);
 });
 
-/* The entry is the file the host fetches and imports from a blob URL; in the monorepo this extension had none. */
+/* Since 2.0.0 it ships no code the host runs: the sandbox lists, counts and tidies the notes this declares. */
+test(`declares its notes and ships neither a UI nor a backend`, () => {
+    assert.equal(manifest.entry, undefined);
+    assert.equal(manifest.server, undefined);
+    const { notes, settings } = manifest.contributes;
+    const pointing = settings.find((setting) => setting.key === notes.setting);
+    assert.equal(pointing?.type, `string`, `the setting that points the notes elsewhere is one of its own`);
+    assert.equal(pointing.default, notes.folder, `the folder kb writes to is the folder the sandbox tidies`);
+    assert.equal(notes.reader, `kb read`);
+});
+
 test(`every path the manifest promises exists`, async () => {
-    assert.equal(manifest.entry, `dist/extension.js`);
-    const promised = [manifest.entry, manifest.server].filter((path) => path !== undefined);
+    const promised = [];
     for (const card of manifest.contributes?.capabilities ?? []) {
         promised.push(card.skill);
     }
